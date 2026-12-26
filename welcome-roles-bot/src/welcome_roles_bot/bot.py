@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from datetime import datetime, timezone
 from typing import Any
@@ -56,22 +55,13 @@ async def _send_config_error(interaction: discord.Interaction, error: ConfigErro
         await interaction.response.send_message(message, ephemeral=True)
 
 
-welcome_group = app_commands.Group(name="welcome", description="Configuration du message de bienvenue")
 roles_group = app_commands.Group(name="roles", description="Configuration des rôles")
 config_group = app_commands.Group(name="config", description="Validation de la configuration")
 
 
-@welcome_group.command(name="show", description="Afficher la configuration")
+@app_commands.command(name="welcome", description="Définir le message de bienvenue")
 @app_commands.checks.has_permissions(administrator=True)
-async def welcome_show(interaction: discord.Interaction) -> None:
-    config = interaction.client.config_store.load()
-    payload = json.dumps(config, ensure_ascii=False, indent=2)
-    await interaction.response.send_message(f"```json\n{payload}\n```", ephemeral=True)
-
-
-@welcome_group.command(name="set-message", description="Modifier le message de bienvenue")
-@app_commands.checks.has_permissions(administrator=True)
-async def welcome_set_message(interaction: discord.Interaction, message: str) -> None:
+async def welcome(interaction: discord.Interaction, message: str) -> None:
     try:
         interaction.client.config_store.set_welcome_message(message)
     except ConfigError as error:
@@ -80,15 +70,35 @@ async def welcome_set_message(interaction: discord.Interaction, message: str) ->
     await interaction.response.send_message("Message de bienvenue mis à jour.", ephemeral=True)
 
 
-@welcome_group.command(name="set-channel", description="Définir le salon de bienvenue par identifiant")
+@app_commands.command(name="welcome-channel", description="Définir le salon d’annonce de bienvenue")
 @app_commands.checks.has_permissions(administrator=True)
-async def welcome_set_channel(interaction: discord.Interaction, channel_id: str) -> None:
+async def welcome_channel(interaction: discord.Interaction, channel: discord.TextChannel) -> None:
     try:
-        interaction.client.config_store.set_welcome_channel(channel_id)
+        interaction.client.config_store.set_welcome_channel(str(channel.id))
     except ConfigError as error:
         await _send_config_error(interaction, error)
         return
-    await interaction.response.send_message("Salon de bienvenue mis à jour.", ephemeral=True)
+    await interaction.response.send_message("Salon d’annonce de bienvenue mis à jour.", ephemeral=True)
+
+
+@app_commands.command(name="roleadd", description="Ajouter un rôle à un membre")
+@app_commands.checks.has_permissions(manage_roles=True)
+async def roleadd(interaction: discord.Interaction, member: discord.Member, role: discord.Role) -> None:
+    changed = await interaction.client.change_member_role(member, role, add=True)
+    if changed:
+        await interaction.response.send_message(f"Rôle {role.mention} ajouté à {member.mention}.", ephemeral=True)
+    else:
+        await interaction.response.send_message("Impossible d’ajouter ce rôle.", ephemeral=True)
+
+
+@app_commands.command(name="rolerm", description="Supprimer un rôle à un membre")
+@app_commands.checks.has_permissions(manage_roles=True)
+async def rolerm(interaction: discord.Interaction, member: discord.Member, role: discord.Role) -> None:
+    changed = await interaction.client.change_member_role(member, role, add=False)
+    if changed:
+        await interaction.response.send_message(f"Rôle {role.mention} retiré à {member.mention}.", ephemeral=True)
+    else:
+        await interaction.response.send_message("Impossible de retirer ce rôle.", ephemeral=True)
 
 
 @roles_group.command(name="list", description="Lister les rôles configurés")
@@ -209,7 +219,7 @@ class WelcomeRolesBot(commands.Bot):
         self._questionnaire_tasks: set[asyncio.Task[None]] = set()
 
     async def setup_hook(self) -> None:
-        for command in (welcome_group, roles_group, config_group, onboarding):
+        for command in (roles_group, config_group, onboarding, welcome, welcome_channel, roleadd, rolerm):
             if self.tree.get_command(command.name) is None:
                 self.tree.add_command(command)
         await self.tree.sync()
@@ -271,19 +281,27 @@ class WelcomeRolesBot(commands.Bot):
             if role is None:
                 logger.warning("Rôle introuvable : %s", role_id)
                 continue
-            if role.is_default() or role.managed:
-                logger.warning("Rôle non attribuable : %s", role_id)
-                continue
-            bot_member = member.guild.me
-            if bot_member is not None and bot_member.top_role <= role:
-                logger.warning("Le rôle du bot est trop bas pour attribuer %s", role_id)
-                continue
-            if role in member.roles:
-                continue
-            try:
-                await member.add_roles(role, reason="Configuration welcome-roles")
-            except (discord.Forbidden, discord.HTTPException):
-                logger.exception("Impossible d’attribuer le rôle %s à %s", role_id, member.id)
+            if not await self.change_member_role(member, role, add=True):
+                logger.warning("Rôle non attribué : %s", role_id)
+
+    async def change_member_role(self, member: discord.Member, role: discord.Role, add: bool) -> bool:
+        if role.is_default() or role.managed:
+            logger.warning("Rôle non modifiable : %s", role.id)
+            return False
+        bot_member = member.guild.me
+        if bot_member is not None and bot_member.top_role <= role:
+            logger.warning("Le rôle du bot est trop bas pour modifier %s", role.id)
+            return False
+        try:
+            if add:
+                if role not in member.roles:
+                    await member.add_roles(role, reason="welcome-roles")
+            elif role in member.roles:
+                await member.remove_roles(role, reason="welcome-roles")
+        except (discord.Forbidden, discord.HTTPException):
+            logger.exception("Impossible de modifier le rôle %s pour %s", role.id, member.id)
+            return False
+        return True
 
     def start_questionnaire(self, member: discord.Member, reset: bool = False) -> bool:
         key = (member.guild.id, member.id)

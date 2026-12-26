@@ -69,11 +69,12 @@ La configuration est relue à chaque événement. `/config reload` permet aussi 
 
 ## Commandes Discord
 
-Les commandes de configuration sont réservées aux administrateurs.
+Les commandes `/welcome`, `/welcome-channel` et `/roles ...` sont réservées aux administrateurs. `/roleadd` et `/rolerm` nécessitent la permission **Manage Roles**.
 
-- `/welcome show`
-- `/welcome set-message`
-- `/welcome set-channel`
+- `/welcome [message]`
+- `/welcome-channel @salon`
+- `/roleadd @user @role`
+- `/rolerm @user @role`
 - `/roles list`
 - `/roles add-reaction`
 - `/roles add-questionnaire`
