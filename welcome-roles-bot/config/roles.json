@@ -1,0 +1,5 @@
+{
+  "welcome_message": "Bienvenue {member} sur {guild} !",
+  "welcome_channel_id": null,
+  "roles": []
+}
