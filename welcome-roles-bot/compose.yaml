@@ -1,0 +1,13 @@
+services:
+  bot:
+    build: .
+    init: true
+    restart: unless-stopped
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      DISCORD_BOT_TOKEN: "${DISCORD_BOT_TOKEN:?DISCORD_BOT_TOKEN is required}"
+      BOT_CONFIG_PATH: /app/config/roles.json
+      BOT_DATA_PATH: /app/data/bot.sqlite
+    volumes:
+      - ./config:/app/config
+      - ./data:/app/data
